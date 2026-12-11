@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Out of the cave — Kairos AI</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="description" content="An interactive hero prototype for a local-AI project site, staged as Plato's cave: firelight flickers on a rock wall and three project panels appear as moving shadows. Clicking a shadow turns it toward the fire to reveal the real panel, and a button walks out of the cave into daylight. It uses the HTML-in-Canvas browser API to draw live, clickable HTML as shadows, with a CSS fallback.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: atmospheric, quiet, a little mythic; few words.
+   IDEA: Plato's cave as a shadow-play — the projects are seen first as shadows, then turned toward the fire.
+   PICTURE: the whole screen is the cave: rock wall, firelight, three live shadows, the fire itself.
+   COLOUR and TYPE: umber rock, ember orange, one sharp daylight blue-white for the exit; Marcellus (carved, Greek) + Figtree.
+   LAYOUT: full-bleed scene; a thin top bar; one hint line at the bottom; lit panel centred; daylight band as the exit. */
+:root{color-scheme:dark;--rock:#2a1a10;--deep:#0b0604;--ember:#ff8a2a;--flame:#ffd27a;--ink:#f4e6d2;--dim:#b79c80;--day:#dff3ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--deep);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow:hidden}
+a{color:var(--flame)}
+button{font:600 15px/1 Figtree,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid var(--flame);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#cave{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+.bar{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:14px max(4vw,16px);z-index:5;pointer-events:none}
+.bar>*{pointer-events:auto}
+.mark{font:22px/1 Marcellus,serif;letter-spacing:.02em;color:var(--ink);text-decoration:none}
+.bar nav{display:flex;gap:18px;flex-wrap:wrap}
+.bar nav a{color:var(--dim);text-decoration:none;font-size:15px}.bar nav a:hover{color:var(--ink)}
+.hint{position:fixed;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:14px;flex-wrap:wrap;align-items:center;z-index:5;padding:0 16px;text-align:center}
+.hint p{margin:0;color:var(--dim);font-size:15px}
+.ghost{background:rgba(20,12,8,.55);color:var(--ink);border:1px solid rgba(255,190,120,.35)}
+.ghost:hover{border-color:var(--flame)}
+#back{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:6;display:none}
+.mode{position:fixed;right:12px;top:62px;z-index:5;font-size:13px;color:var(--dim);background:rgba(10,6,4,.6);padding:6px 10px;border-radius:8px;max-width:min(320px,80vw)}
+.lead{position:fixed;left:max(5vw,16px);top:13vh;z-index:4;pointer-events:none;max-width:min(560px,90vw)}
+.lead h1{font:400 clamp(30px,4.6vw,52px)/1.05 Marcellus,serif;margin:0 0 10px;text-wrap:balance}
+.lead p{margin:0;color:var(--dim);font-size:16px}
+@media(max-width:640px){.mode{display:none}.hint p{display:none}}
+</style>
+
+<canvas id="cave" aria-label="A cave lit by firelight, with project shadows on the wall"></canvas>
+<header class="bar">
+  <a class="mark" href="./">Kairos AI</a>
+  <nav><a href="./">Back to the site</a><a href="https://github.com/nihilistau">GitHub</a></nav>
+</header>
+<div class="lead" id="lead">
+  <h1>Local AI, built in the open.</h1>
+  <p>An experiment with HTML-in-Canvas: the shadows on this wall are the site's real, clickable panels, drawn live into the scene. Pick one to turn it toward the fire.</p>
+</div>
+
+<style>
+#cards{position:fixed;inset:0;z-index:3;pointer-events:none}
+.card{position:absolute;left:0;top:0;width:var(--cw,230px);padding:18px 18px 16px;border-radius:16px;color:var(--ink);background:rgba(28,17,10,0);border:1px solid transparent;pointer-events:auto;cursor:pointer;transform-origin:50% 50%;transition:background .5s,border-color .5s}
+.card svg{display:block;width:100%;height:auto;max-height:150px}
+.card h2{font:400 26px/1.1 Marcellus,serif;margin:10px 0 6px}
+.card .tag{margin:0 0 8px;font-size:16px;color:var(--flame)}
+.card .more{display:none;margin:0 0 12px;font-size:15px;color:var(--ink)}
+.card .go{display:none;font-weight:600;text-decoration:none}
+.card.lit{background:rgba(28,17,10,.9);border-color:rgba(255,190,120,.35);cursor:default}
+.card.lit .more,.card.lit .go{display:block}
+.spin{transform-box:fill-box;transform-origin:center;animation:spin 9s linear infinite}
+.spin.rev{animation-direction:reverse;animation-duration:6s}
+@keyframes spin{to{transform:rotate(360deg)}}
+.page{transform-origin:100px 60px;animation:flip 4.5s ease-in-out infinite}
+@keyframes flip{0%,30%{transform:scaleX(1)}55%,100%{transform:scaleX(-1)}}
+.breath{transform-origin:100px 70px;animation:breath 5s ease-in-out infinite}
+@keyframes breath{50%{transform:scale(1.03)}}
+</style>
+
+<div id="cards">
+  <article class="card" id="c0" tabindex="0" aria-label="Kairos — companion framework">
+    <svg viewBox="0 0 200 150" aria-hidden="true"><g class="breath" fill="#e8d2b6">
+      <circle cx="100" cy="46" r="26"/><path d="M48 150c2-40 24-62 52-62s50 22 52 62z"/>
+      <path d="M126 40c10 4 14 14 12 24" stroke="#e8d2b6" stroke-width="5" fill="none" stroke-linecap="round"/></g>
+      <circle cx="100" cy="46" r="40" fill="none" stroke="#ffd27a" stroke-width="2" stroke-dasharray="3 7"/></svg>
+    <h2>Kairos</h2>
+    <p class="tag">Nothing she knows is ever deleted.</p>
+    <p class="more">A local companion framework with an append-only memory registry, running on kairos-engine, a CUDA inference backend built for one RTX 2060.</p>
+    <a class="go" href="./#kairos">Read about Kairos →</a>
+  </article>
+  <article class="card" id="c1" tabindex="0" aria-label="The Clockwork Dark — story engine">
+    <svg viewBox="0 0 200 150" aria-hidden="true" fill="#e8d2b6">
+      <g transform="translate(78 78)"><g class="spin" id="g1"></g></g>
+      <g transform="translate(140 50)"><g class="spin rev" id="g2"></g></g></svg>
+    <h2>The Clockwork Dark</h2>
+    <p class="tag">The engine resolves. The model narrates.</p>
+    <p class="more">A story engine with deterministic, seeded systems underneath and a language model telling what happened on top.</p>
+    <a class="go" href="./#clockwork">Read about the Clockwork Dark →</a>
+  </article>
+  <article class="card" id="c2" tabindex="0" aria-label="Primer — offline reader">
+    <svg viewBox="0 0 200 150" aria-hidden="true" fill="#e8d2b6">
+      <path d="M100 32C80 22 50 20 22 26v96c28-6 58-4 78 6z"/><path d="M100 32c20-10 50-12 78-6v96c-28-6-58-4-78 6z" opacity=".85"/>
+      <path class="page" d="M100 34c14-8 34-11 56-8v86c-22-3-42 0-56 8z" fill="#ffd27a" opacity=".9"/></svg>
+    <h2>Primer</h2>
+    <p class="tag">A book that writes itself as you read it.</p>
+    <p class="more">An offline reader where clickable phrases branch into new pages, written on the spot by a local model.</p>
+    <a class="go" href="./#primer">Read about Primer →</a>
+  </article>
+</div>
+
+<button class="ghost" id="back">← Back to the wall</button>
+<div class="hint" id="hint"><p id="hinttext">Click a shadow to turn toward the fire.</p><button class="ghost" id="out">Walk out of the cave ↑</button></div>
+<div class="mode" id="mode"></div>
+
+<style>
+#day{position:fixed;inset:0;z-index:8;opacity:0;pointer-events:none;transition:opacity 1.6s ease;background:linear-gradient(180deg,#9fd3ff 0%,var(--day) 55%,#fff7e8 100%);color:#10202e;display:grid;place-items:center;padding:24px}
+#day.on{opacity:1;pointer-events:auto}
+#day .in{max-width:640px}
+#day h2{font:400 clamp(32px,5vw,52px)/1.05 Marcellus,serif;margin:0 0 14px;text-wrap:balance}
+#day p{font-size:17px;margin:0 0 14px}
+#day .links{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+#day a{color:#0b3a66}
+#day button{background:#10202e;color:var(--day);border:0}
+</style>
+<section id="day" aria-hidden="true">
+  <div class="in">
+    <h2>Built in the open.</h2>
+    <p>Every project here is MIT-licensed and runs on your own hardware: OpenAI-compatible endpoints, LM Studio, llama.cpp or vLLM, on one consumer GPU.</p>
+    <p>They're built in public, mostly by AI agents, with continuity notes in every repo so people and agents can follow along.</p>
+    <div class="links"><a href="./">Back to kairosai.xyz</a><a href="https://github.com/nihilistau">github.com/nihilistau</a></div>
+    <div class="links"><button id="in">Go back into the cave</button></div>
+  </div>
+</section>
+
+<script src="assets/cave.js" defer></script>
+</body>
+</html>
